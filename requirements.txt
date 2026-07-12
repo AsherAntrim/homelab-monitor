@@ -1,0 +1,6 @@
+flask==3.1.1
+gunicorn==23.0.0
+sense_energy==0.14.1
+paramiko==3.5.1
+apscheduler==3.11.0
+requests==2.32.3

@@ -1,0 +1,23 @@
+version: "3.8"
+
+services:
+  homelab-monitor:
+    build: .
+    container_name: homelab-monitor
+    restart: unless-stopped
+    ports:
+      - "8097:8097"
+    volumes:
+      - ./data:/data
+      - ./ssh:/app/ssh:ro
+    environment:
+      - DB_PATH=/data/homelab-monitor.db
+      - SENSE_EMAIL=${SENSE_EMAIL}
+      - SENSE_PASSWORD=${SENSE_PASSWORD}
+      - UNIFI_HOST=192.168.1.1
+      - UNIFI_SSH_USER=root
+      - UNIFI_SSH_KEY=/app/ssh/id_ed25519
+      - ELECTRICITY_RATE=0.12
+      - SENSE_POLL_INTERVAL=60
+      - UNIFI_POLL_INTERVAL=30
+      - PORT=8097

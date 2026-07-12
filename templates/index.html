@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Homelab Monitor</title>
+<style>
+:root {
+    --bg: #0f1117;
+    --card: #1a1d27;
+    --border: #2a2d3a;
+    --text: #e1e4ed;
+    --muted: #8b8fa3;
+    --accent: #6366f1;
+    --green: #22c55e;
+    --red: #ef4444;
+    --yellow: #eab308;
+    --blue: #3b82f6;
+    --orange: #f97316;
+    --purple: #a855f7;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+.header { padding: 1.5rem 2rem; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 1rem; }
+.header h1 { font-size: 1.5rem; font-weight: 600; }
+.header .status { font-size: 0.85rem; color: var(--muted); margin-left: auto; }
+.status .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+.dot.green { background: var(--green); }
+.dot.red { background: var(--red); }
+.dot.yellow { background: var(--yellow); }
+
+.tabs { display: flex; border-bottom: 1px solid var(--border); padding: 0 2rem; }
+.tab { padding: 0.75rem 1.25rem; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; transition: all 0.2s; font-size: 0.9rem; }
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+.content { padding: 1.5rem 2rem; max-width: 1400px; }
+.panel { display: none; }
+.panel.active { display: block; }
+
+.stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+.stat-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 1.25rem; }
+.stat-card .label { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.25rem; }
+.stat-card .value { font-size: 1.8rem; font-weight: 700; }
+.stat-card .sub { font-size: 0.8rem; color: var(--muted); margin-top: 0.25rem; }
+
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 1.25rem; margin-bottom: 1rem; }
+.card h3 { font-size: 1rem; margin-bottom: 1rem; display: flex; align-items: center; gap: 0.5rem; }
+
+table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+th { text-align: left; padding: 0.6rem 0.75rem; color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--border); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.5px; }
+td { padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--border); }
+tr:last-child td { border-bottom: none; }
+tr:hover td { background: rgba(99, 102, 241, 0.05); }
+
+.badge { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 9999px; font-size: 0.75rem; font-weight: 500; }
+.badge.online { background: rgba(34,197,94,0.15); color: var(--green); }
+.badge.offline { background: rgba(239,68,68,0.15); color: var(--red); }
+.badge.connect { background: rgba(34,197,94,0.15); color: var(--green); }
+.badge.disconnect { background: rgba(239,68,68,0.15); color: var(--red); }
+.badge.charging { background: rgba(234,179,8,0.15); color: var(--yellow); animation: pulse 2s infinite; }
+.badge.wired { background: rgba(59,130,246,0.15); color: var(--blue); }
+.badge.wifi { background: rgba(249,115,22,0.15); color: var(--orange); }
+.badge.vlan { background: rgba(168,85,247,0.15); color: var(--purple); font-size: 0.7rem; }
+
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+
+.device-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0.75rem; }
+.device-tile { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 0.75rem; display: flex; align-items: center; gap: 0.75rem; cursor: pointer; transition: border-color 0.2s; }
+.device-tile:hover { border-color: var(--accent); }
+.device-tile .icon { font-size: 1.5rem; }
+.device-tile .info { flex: 1; min-width: 0; }
+.device-tile .info .name { font-weight: 500; font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.device-tile .info .detail { font-size: 0.75rem; color: var(--muted); }
+.device-tile .watts { font-weight: 600; font-size: 0.9rem; color: var(--yellow); }
+
+.chart-container { position: relative; height: 200px; margin: 1rem 0; }
+canvas { width: 100% !important; height: 100% !important; }
+
+.ev-session { border-left: 3px solid var(--yellow); padding-left: 1rem; margin-bottom: 0.75rem; }
+.ev-session.completed { border-left-color: var(--green); }
+.ev-session .time { font-size: 0.8rem; color: var(--muted); }
+.ev-session .stats { display: flex; gap: 1.5rem; margin-top: 0.25rem; }
+.ev-session .stats span { font-size: 0.85rem; }
+
+.search { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 0.5rem 0.75rem; color: var(--text); width: 100%; max-width: 300px; margin-bottom: 1rem; font-size: 0.85rem; }
+.search:focus { outline: none; border-color: var(--accent); }
+
+.empty { text-align: center; color: var(--muted); padding: 3rem; font-size: 0.9rem; }
+
+.footer { padding: 1rem 2rem; border-top: 1px solid var(--border); text-align: center; font-size: 0.75rem; color: var(--muted); }
+
+.ev-car-section { margin-bottom: 1.5rem; }
+.ev-car-section h4 { font-size: 0.95rem; margin-bottom: 0.75rem; display: flex; align-items: center; gap: 0.5rem; }
+
+/* Device history modal */
+.modal-overlay { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.6); z-index: 100; align-items: center; justify-content: center; }
+.modal-overlay.open { display: flex; }
+.modal { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 1.5rem; width: 90%; max-width: 700px; max-height: 80vh; overflow-y: auto; }
+.modal h3 { margin-bottom: 1rem; }
+.modal .close-btn { float: right; background: none; border: none; color: var(--muted); font-size: 1.2rem; cursor: pointer; }
+.modal .close-btn:hover { color: var(--text); }
+
+.signal-bar { display: inline-flex; gap: 1px; align-items: flex-end; height: 14px; }
+.signal-bar span { width: 3px; background: var(--border); border-radius: 1px; }
+.signal-bar span.active { background: var(--green); }
+.signal-bar.weak span.active { background: var(--red); }
+.signal-bar.fair span.active { background: var(--orange); }
+.signal-bar.good span.active { background: var(--yellow); }
+
+.bytes { font-family: monospace; font-size: 0.8rem; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<div class="header">
+    <span style="font-size:1.5rem">🖥️</span>
+    <h1>Homelab Monitor</h1>
+    <div class="status" id="headerStatus">
+        <span class="dot yellow"></span> Loading...
+    </div>
+</div>
+
+<div class="tabs">
+    <div class="tab active" data-panel="network">📡 Network Devices</div>
+    <div class="tab" data-panel="power">⚡ Power Usage</div>
+    <div class="tab" data-panel="ev">🔋 EV Charging</div>
+</div>
+
+<div class="content">
+    <!-- Network Devices Panel -->
+    <div class="panel active" id="network">
+        <div class="stats-row" id="networkStats"></div>
+        <input class="search" id="deviceSearch" placeholder="Search devices..." />
+        <div class="card">
+            <h3>📡 Connected Devices</h3>
+            <div style="overflow-x:auto">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Status</th>
+                            <th>Name</th>
+                            <th>IP</th>
+                            <th>MAC</th>
+                            <th>Type</th>
+                            <th>Network</th>
+                            <th>Signal</th>
+                            <th>Bandwidth</th>
+                            <th>Manufacturer</th>
+                            <th>Last Seen</th>
+                        </tr>
+                    </thead>
+                    <tbody id="deviceTable"></tbody>
+                </table>
+            </div>
+        </div>
+        <div class="card">
+            <h3>📋 Recent Events</h3>
+            <table>
+                <thead>
+                    <tr><th>Time</th><th>Event</th><th>Device</th><th>IP</th></tr>
+                </thead>
+                <tbody id="eventTable"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Power Usage Panel -->
+    <div class="panel" id="power">
+        <div class="stats-row" id="powerStats"></div>
+        <div class="card">
+            <h3>⚡ Power History (24h)</h3>
+            <div class="chart-container">
+                <canvas id="powerChart"></canvas>
+            </div>
+        </div>
+        <div class="card">
+            <h3>🔌 Device Power <span style="font-size:0.75rem;color:var(--muted);font-weight:400;margin-left:0.5rem">Click a device for history</span></h3>
+            <div class="device-grid" id="powerDevices"></div>
+        </div>
+    </div>
+
+    <!-- EV Charging Panel -->
+    <div class="panel" id="ev">
+        <div class="stats-row" id="evStats"></div>
+        <div id="evActiveContainer"></div>
+        <div class="card">
+            <h3>📊 Charging History</h3>
+            <div style="display:flex;gap:0.5rem;margin-bottom:1rem">
+                <button class="ev-filter-btn" data-filter="" style="background:var(--accent);color:white;border:none;padding:0.3rem 0.75rem;border-radius:6px;cursor:pointer;font-size:0.8rem">All Cars</button>
+                <button class="ev-filter-btn" data-filter="b21d9ba9" style="background:var(--bg);color:var(--muted);border:1px solid var(--border);padding:0.3rem 0.75rem;border-radius:6px;cursor:pointer;font-size:0.8rem">🚗 Tesla (Dad's)</button>
+                <button class="ev-filter-btn" data-filter="category-ev" style="background:var(--bg);color:var(--muted);border:1px solid var(--border);padding:0.3rem 0.75rem;border-radius:6px;cursor:pointer;font-size:0.8rem">⚡ Chevy Bolt</button>
+            </div>
+            <div id="evSessions"></div>
+        </div>
+    </div>
+</div>
+
+<div class="footer" id="appFooter">Loading...</div>
+
+<!-- Device Power History Modal -->
+<div class="modal-overlay" id="deviceModal">
+    <div class="modal">
+        <button class="close-btn" onclick="closeDeviceModal()">✕</button>
+        <h3 id="modalTitle">Device History</h3>
+        <div class="stats-row" id="modalStats"></div>
+        <div class="chart-container" style="height:250px">
+            <canvas id="modalChart"></canvas>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<script>
+// Tab switching
+document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+        tab.classList.add('active');
+        document.getElementById(tab.dataset.panel).classList.add('active');
+    });
+});
+
+function ts(epoch) {
+    if (!epoch) return '—';
+    const d = new Date(epoch * 1000);
+    const now = new Date();
+    const diff = (now - d) / 1000;
+    if (diff < 60) return 'Just now';
+    if (diff < 3600) return Math.floor(diff/60) + 'm ago';
+    if (diff < 86400) return Math.floor(diff/3600) + 'h ago';
+    return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+}
+
+function tsShort(epoch) {
+    if (!epoch) return '—';
+    return new Date(epoch * 1000).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+}
+
+function tsFull(epoch) {
+    if (!epoch) return '—';
+    const d = new Date(epoch * 1000);
+    return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+}
+
+function fmtBytes(bytes) {
+    if (!bytes || bytes === 0) return '—';
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+    if (bytes < 1073741824) return (bytes / 1048576).toFixed(1) + ' MB';
+    return (bytes / 1073741824).toFixed(2) + ' GB';
+}
+
+function signalHtml(signal, isWired) {
+    if (isWired) return '<span style="color:var(--muted);font-size:0.8rem">—</span>';
+    if (!signal) return '<span style="color:var(--muted);font-size:0.8rem">—</span>';
+    // signal is typically negative dBm; closer to 0 is better
+    const abs = Math.abs(signal);
+    let bars, cls;
+    if (abs <= 50) { bars = 4; cls = ''; }
+    else if (abs <= 65) { bars = 3; cls = 'good'; }
+    else if (abs <= 75) { bars = 2; cls = 'fair'; }
+    else { bars = 1; cls = 'weak'; }
+    const heights = [4, 7, 10, 14];
+    let html = `<div class="signal-bar ${cls}" title="${signal} dBm">`;
+    for (let i = 0; i < 4; i++) {
+        html += `<span style="height:${heights[i]}px" class="${i < bars ? 'active' : ''}"></span>`;
+    }
+    html += '</div>';
+    return html;
+}
+
+const ICON_MAP = {
+    'fridge': '🧊', 'stove': '🍳', 'ac': '❄️', 'heat': '🔥', 'pump': '💧',
+    'car': '🚗', 'microwave': '📡', 'water_heater': '🚿', 'cup': '☕',
+    'dehumidifier': '💨', 'garage': '🚪', 'solar_alt': '☀️', 'settings': '⚙️',
+    'socket': '🔌', 'alwayson': '🏠', 'home': '🏠'
+};
+
+const EV_LABELS = {
+    'b21d9ba9': "Tesla (Dad's)",
+    'category-ev': 'Chevy Bolt'
+};
+
+const EV_ICONS = {
+    'b21d9ba9': '🚗',
+    'category-ev': '⚡'
+};
+
+// --------------- Network ---------------
+let allDevices = [];
+
+async function loadNetwork() {
+    const [devRes, evtRes] = await Promise.all([
+        fetch('/api/network/devices').then(r => r.json()),
+        fetch('/api/network/events').then(r => r.json())
+    ]);
+    allDevices = devRes;
+    const online = devRes.filter(d => d.is_online).length;
+    const wired = devRes.filter(d => d.is_online && d.is_wired).length;
+    const wifi = online - wired;
+    const networks = new Set(devRes.filter(d => d.is_online && d.network).map(d => d.network));
+
+    document.getElementById('networkStats').innerHTML = `
+        <div class="stat-card"><div class="label">Online</div><div class="value" style="color:var(--green)">${online}</div><div class="sub">of ${devRes.length} known</div></div>
+        <div class="stat-card"><div class="label">Wired</div><div class="value" style="color:var(--blue)">${wired}</div></div>
+        <div class="stat-card"><div class="label">WiFi</div><div class="value" style="color:var(--orange)">${wifi}</div></div>
+        <div class="stat-card"><div class="label">Networks</div><div class="value">${networks.size || '—'}</div><div class="sub">${[...networks].join(', ') || 'Polling...'}</div></div>
+    `;
+    renderDevices(devRes);
+
+    const evtHtml = evtRes.slice(0, 50).map(e => `
+        <tr>
+            <td>${ts(e.timestamp)}</td>
+            <td><span class="badge ${e.event_type}">${e.event_type}</span></td>
+            <td>${e.name || e.mac}</td>
+            <td style="font-family:monospace;font-size:0.8rem">${e.ip || '—'}</td>
+        </tr>
+    `).join('');
+    document.getElementById('eventTable').innerHTML = evtHtml || '<tr><td colspan="4" class="empty">No events yet</td></tr>';
+}
+
+function renderDevices(devices) {
+    const html = devices.map(d => {
+        const name = d.name || d.hostname || d.oui || d.mac;
+        const ip = d.ip || d.last_ip || d.fixed_ip || '—';
+        const netLabel = d.network || '—';
+        const essid = d.essid ? `<span style="font-size:0.75rem;color:var(--muted)">${d.essid}</span>` : '';
+        const bw = (d.rx_bytes || d.tx_bytes)
+            ? `<span class="bytes">↓${fmtBytes(d.rx_bytes)} ↑${fmtBytes(d.tx_bytes)}</span>`
+            : '<span style="color:var(--muted);font-size:0.8rem">—</span>';
+        return `<tr>
+            <td><span class="badge ${d.is_online ? 'online' : 'offline'}">${d.is_online ? 'online' : 'offline'}</span></td>
+            <td><strong>${name}</strong>${d.note ? `<br><span style="font-size:0.75rem;color:var(--muted)">${d.note}</span>` : ''}</td>
+            <td style="font-family:monospace;font-size:0.8rem">${ip}${d.fixed_ip && d.fixed_ip !== ip ? `<br><span style="color:var(--muted);font-size:0.7rem">static: ${d.fixed_ip}</span>` : ''}</td>
+            <td style="font-family:monospace;font-size:0.8rem">${d.mac}</td>
+            <td><span class="badge ${d.is_wired ? 'wired' : 'wifi'}">${d.is_wired ? '🔗 Wired' : '📶 WiFi'}</span>${essid ? '<br>' + essid : ''}</td>
+            <td>${netLabel !== '—' ? `<span class="badge vlan">${netLabel}</span>` : '<span style="color:var(--muted);font-size:0.8rem">—</span>'}</td>
+            <td>${signalHtml(d.signal, d.is_wired)}</td>
+            <td>${bw}</td>
+            <td style="font-size:0.8rem;color:var(--muted)">${d.oui || '—'}</td>
+            <td style="font-size:0.8rem">${ts(d.last_seen)}</td>
+        </tr>`;
+    }).join('');
+    document.getElementById('deviceTable').innerHTML = html || '<tr><td colspan="10" class="empty">No devices found</td></tr>';
+}
+
+document.getElementById('deviceSearch').addEventListener('input', e => {
+    const q = e.target.value.toLowerCase();
+    const filtered = allDevices.filter(d =>
+        (d.name || '').toLowerCase().includes(q) ||
+        (d.hostname || '').toLowerCase().includes(q) ||
+        (d.mac || '').toLowerCase().includes(q) ||
+        (d.ip || '').toLowerCase().includes(q) ||
+        (d.oui || '').toLowerCase().includes(q) ||
+        (d.network || '').toLowerCase().includes(q) ||
+        (d.essid || '').toLowerCase().includes(q) ||
+        (d.note || '').toLowerCase().includes(q)
+    );
+    renderDevices(filtered);
+});
+
+// --------------- Power ---------------
+let powerChart = null;
+let modalChart = null;
+
+async function loadPower() {
+    const [curRes, histRes] = await Promise.all([
+        fetch('/api/power/current').then(r => r.json()),
+        fetch('/api/power/history').then(r => r.json())
+    ]);
+
+    const totalW = curRes.reading ? curRes.reading.total_watts : 0;
+    const solarW = curRes.reading ? curRes.reading.solar_watts : 0;
+    const activeCount = curRes.devices.filter(d => d.is_on).length;
+    const dailyKwh = histRes.length > 0 ?
+        histRes.reduce((sum, r) => sum + (r.total_watts * 60 / 3600000), 0) : 0;
+
+    document.getElementById('powerStats').innerHTML = `
+        <div class="stat-card"><div class="label">Current Draw</div><div class="value" style="color:var(--yellow)">${totalW.toFixed(0)}W</div></div>
+        <div class="stat-card"><div class="label">Solar</div><div class="value" style="color:var(--green)">${solarW.toFixed(0)}W</div></div>
+        <div class="stat-card"><div class="label">Active Devices</div><div class="value">${activeCount}</div><div class="sub">of ${curRes.devices.length} total</div></div>
+        <div class="stat-card"><div class="label">Est. 24h Usage</div><div class="value">${dailyKwh.toFixed(1)} kWh</div><div class="sub">~$${(dailyKwh * curRes.rate).toFixed(2)}</div></div>
+    `;
+
+    // Device tiles — click to see history
+    const tilesHtml = curRes.devices
+        .filter(d => d.device_id !== 'solar')
+        .sort((a, b) => (b.is_on - a.is_on) || (a.name || '').localeCompare(b.name || ''))
+        .map(d => {
+            const icon = ICON_MAP[d.icon] || '🔌';
+            return `<div class="device-tile" onclick="showDeviceHistory('${d.device_id}')" style="opacity:${d.is_on ? 1 : 0.5}">
+                <div class="icon">${icon}</div>
+                <div class="info">
+                    <div class="name">${d.name}</div>
+                    <div class="detail">${d.is_on ? '🟢 Active' : '⚪ Off'}</div>
+                </div>
+                ${d.is_on && d.last_watts ? `<div class="watts">${d.last_watts.toFixed(0)}W</div>` : ''}
+            </div>`;
+        }).join('');
+    document.getElementById('powerDevices').innerHTML = tilesHtml || '<div class="empty">No devices found</div>';
+
+    // Power chart
+    if (histRes.length > 0) {
+        const labels = histRes.map(r => tsShort(r.timestamp));
+        const data = histRes.map(r => r.total_watts);
+        const solarData = histRes.map(r => r.solar_watts);
+
+        if (powerChart) powerChart.destroy();
+        const ctx = document.getElementById('powerChart').getContext('2d');
+        powerChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels,
+                datasets: [{
+                    label: 'Total (W)',
+                    data,
+                    borderColor: '#eab308',
+                    backgroundColor: 'rgba(234,179,8,0.1)',
+                    fill: true,
+                    tension: 0.3,
+                    pointRadius: 0
+                }, {
+                    label: 'Solar (W)',
+                    data: solarData,
+                    borderColor: '#22c55e',
+                    backgroundColor: 'rgba(34,197,94,0.1)',
+                    fill: true,
+                    tension: 0.3,
+                    pointRadius: 0
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { labels: { color: '#8b8fa3' } } },
+                scales: {
+                    x: { ticks: { color: '#8b8fa3', maxTicksLimit: 12 }, grid: { color: '#2a2d3a' } },
+                    y: { ticks: { color: '#8b8fa3' }, grid: { color: '#2a2d3a' }, beginAtZero: true }
+                }
+            }
+        });
+    }
+}
+
+// Device history modal
+async function showDeviceHistory(deviceId) {
+    const overlay = document.getElementById('deviceModal');
+    overlay.classList.add('open');
+
+    const res = await fetch(`/api/power/device_history?device_id=${encodeURIComponent(deviceId)}&hours=24`).then(r => r.json());
+
+    document.getElementById('modalTitle').textContent = `📊 ${res.device_name} — 24h History`;
+    document.getElementById('modalStats').innerHTML = `
+        <div class="stat-card"><div class="label">Total Energy</div><div class="value">${res.total_kwh.toFixed(2)} kWh</div></div>
+        <div class="stat-card"><div class="label">Est. Cost</div><div class="value">$${res.estimated_cost.toFixed(2)}</div><div class="sub">@ $${res.rate}/kWh</div></div>
+        <div class="stat-card"><div class="label">Data Points</div><div class="value">${res.readings.length}</div></div>
+    `;
+
+    if (modalChart) modalChart.destroy();
+    if (res.readings.length > 0) {
+        const ctx = document.getElementById('modalChart').getContext('2d');
+        modalChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: res.readings.map(r => tsShort(r.timestamp)),
+                datasets: [{
+                    label: res.device_name + ' (W)',
+                    data: res.readings.map(r => r.watts),
+                    borderColor: '#6366f1',
+                    backgroundColor: 'rgba(99,102,241,0.1)',
+                    fill: true, tension: 0.3, pointRadius: 0
+                }]
+            },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                plugins: { legend: { labels: { color: '#8b8fa3' } } },
+                scales: {
+                    x: { ticks: { color: '#8b8fa3', maxTicksLimit: 12 }, grid: { color: '#2a2d3a' } },
+                    y: { ticks: { color: '#8b8fa3' }, grid: { color: '#2a2d3a' }, beginAtZero: true }
+                }
+            }
+        });
+    }
+}
+
+function closeDeviceModal() {
+    document.getElementById('deviceModal').classList.remove('open');
+    if (modalChart) { modalChart.destroy(); modalChart = null; }
+}
+document.getElementById('deviceModal').addEventListener('click', e => {
+    if (e.target === e.currentTarget) closeDeviceModal();
+});
+
+// --------------- EV Charging ---------------
+let evCharts = {};
+let currentEvFilter = '';
+
+async function loadEV() {
+    const [curRes, devRes, statsRes] = await Promise.all([
+        fetch('/api/ev/current').then(r => r.json()),
+        fetch('/api/ev/devices').then(r => r.json()),
+        fetch(`/api/ev/stats${currentEvFilter ? '?device_id=' + currentEvFilter : ''}`).then(r => r.json())
+    ]);
+
+    // Per-car stats
+    const statsLabel = currentEvFilter ? (EV_LABELS[currentEvFilter] || 'EV') : 'All Cars';
+    const activeCount = curRes.active_sessions ? curRes.active_sessions.length : 0;
+
+    let statusHtml;
+    if (activeCount > 0) {
+        const names = curRes.active_sessions.map(s => s.session.ev_label || 'EV').join(', ');
+        statusHtml = `<span style="color:var(--yellow)">⚡ ${names}</span>`;
+    } else {
+        statusHtml = '<span style="color:var(--muted)">Idle</span>';
+    }
+
+    document.getElementById('evStats').innerHTML = `
+        <div class="stat-card"><div class="label">Status</div><div class="value">${statusHtml}</div></div>
+        <div class="stat-card"><div class="label">Sessions (30d) — ${statsLabel}</div><div class="value">${statsRes.session_count}</div></div>
+        <div class="stat-card"><div class="label">Total Energy (30d)</div><div class="value">${statsRes.total_kwh.toFixed(1)} kWh</div><div class="sub">~$${statsRes.total_cost.toFixed(2)}</div></div>
+        <div class="stat-card"><div class="label">Avg per Session</div><div class="value">${statsRes.avg_kwh_per_session.toFixed(1)} kWh</div><div class="sub">Peak: ${statsRes.max_peak_watts.toFixed(0)}W</div></div>
+    `;
+
+    // Active charging sessions — one card per active car
+    const container = document.getElementById('evActiveContainer');
+    if (curRes.active_sessions && curRes.active_sessions.length > 0) {
+        let html = '';
+        for (const active of curRes.active_sessions) {
+            const s = active.session;
+            const label = s.ev_label || 'EV';
+            const dur = ((Date.now()/1000) - s.start_time) / 60;
+            const chartId = `evChart_${s.device_id}`;
+
+            html += `<div class="card">
+                <h3>🔋 ${label} — Active Charging</h3>
+                <div class="ev-session">
+                    <div><strong>${label}</strong> <span class="badge charging">charging</span></div>
+                    <div class="time">Started ${tsFull(s.start_time)} (${dur.toFixed(0)} min)</div>
+                    <div class="stats">
+                        <span>⚡ ${(s.total_kwh || 0).toFixed(2)} kWh</span>
+                        <span>💰 $${(s.estimated_cost || 0).toFixed(2)}</span>
+                        <span>📈 Peak: ${(s.peak_watts || 0).toFixed(0)}W</span>
+                    </div>
+                </div>
+                <div class="chart-container"><canvas id="${chartId}"></canvas></div>
+            </div>`;
+        }
+        container.innerHTML = html;
+
+        // Render charts after DOM update
+        for (const active of curRes.active_sessions) {
+            const s = active.session;
+            const chartId = `evChart_${s.device_id}`;
+            if (evCharts[chartId]) evCharts[chartId].destroy();
+            if (active.readings.length > 0) {
+                const ctx = document.getElementById(chartId).getContext('2d');
+                evCharts[chartId] = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: active.readings.map(r => tsShort(r.timestamp)),
+                        datasets: [{
+                            label: (s.ev_label || 'EV') + ' Power (W)',
+                            data: active.readings.map(r => r.watts),
+                            borderColor: '#eab308',
+                            backgroundColor: 'rgba(234,179,8,0.1)',
+                            fill: true, tension: 0.3, pointRadius: 0
+                        }]
+                    },
+                    options: {
+                        responsive: true, maintainAspectRatio: false,
+                        plugins: { legend: { labels: { color: '#8b8fa3' } } },
+                        scales: {
+                            x: { ticks: { color: '#8b8fa3' }, grid: { color: '#2a2d3a' } },
+                            y: { ticks: { color: '#8b8fa3' }, grid: { color: '#2a2d3a' }, beginAtZero: true }
+                        }
+                    }
+                });
+            }
+        }
+    } else {
+        container.innerHTML = '';
+    }
+
+    // Session history (filtered)
+    const sessUrl = currentEvFilter
+        ? `/api/ev/sessions?device_id=${currentEvFilter}`
+        : '/api/ev/sessions';
+    const sessRes = await fetch(sessUrl).then(r => r.json());
+
+    const sessHtml = sessRes.map(s => {
+        const label = s.ev_label || EV_LABELS[s.device_id] || s.device_name || 'EV';
+        const icon = EV_ICONS[s.device_id] || '🔋';
+        const dur = s.end_time ? ((s.end_time - s.start_time) / 60).toFixed(0) : 'ongoing';
+        return `<div class="ev-session ${s.is_active ? '' : 'completed'}">
+            <div>${icon} <strong>${label}</strong> ${s.is_active ? '<span class="badge charging">charging</span>' : '<span class="badge online">completed</span>'}</div>
+            <div class="time">${tsFull(s.start_time)} → ${s.end_time ? tsFull(s.end_time) : 'now'} (${dur} min)</div>
+            <div class="stats">
+                <span>⚡ ${(s.total_kwh || 0).toFixed(2)} kWh</span>
+                <span>💰 $${(s.estimated_cost || 0).toFixed(2)}</span>
+                <span>📈 Peak: ${(s.peak_watts || 0).toFixed(0)}W</span>
+            </div>
+        </div>`;
+    }).join('');
+    document.getElementById('evSessions').innerHTML = sessHtml || '<div class="empty">No charging sessions recorded yet</div>';
+}
+
+// EV filter buttons
+document.querySelectorAll('.ev-filter-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        currentEvFilter = btn.dataset.filter;
+        document.querySelectorAll('.ev-filter-btn').forEach(b => {
+            b.style.background = 'var(--bg)';
+            b.style.color = 'var(--muted)';
+            b.style.border = '1px solid var(--border)';
+        });
+        btn.style.background = 'var(--accent)';
+        btn.style.color = 'white';
+        btn.style.border = 'none';
+        loadEV();
+    });
+});
+
+// --------------- Status & Auto-refresh ---------------
+async function loadStatus() {
+    try {
+        const s = await fetch('/api/status').then(r => r.json());
+        const parts = [];
+        if (s.last_power_reading) parts.push(`<span class="dot green"></span>Sense`);
+        else parts.push(`<span class="dot red"></span>Sense`);
+        if (s.last_network_event || s.network_total > 0) parts.push(`<span class="dot green"></span>UniFi`);
+        else parts.push(`<span class="dot yellow"></span>UniFi`);
+        if (s.ev_charging) parts.push(`<span class="dot yellow"></span>EV charging (${s.ev_charging_count})`);
+        parts.push(`${s.network_online} devices online`);
+        document.getElementById('headerStatus').innerHTML = parts.join(' &nbsp;|&nbsp; ');
+
+        // Footer with last updated
+        const now = new Date();
+        const serverTs = s.timestamp ? new Date(s.timestamp * 1000) : now;
+        const upH = Math.floor(s.uptime / 3600);
+        const upM = Math.floor((s.uptime % 3600) / 60);
+        document.getElementById('appFooter').textContent =
+            `Last updated: ${now.toLocaleTimeString()} · Server uptime: ${upH}h ${upM}m · Homelab Monitor`;
+    } catch(e) {
+        document.getElementById('headerStatus').innerHTML = '<span class="dot red"></span>Connection error';
+        document.getElementById('appFooter').textContent = 'Connection error · ' + new Date().toLocaleTimeString();
+    }
+}
+
+async function refresh() {
+    const active = document.querySelector('.tab.active').dataset.panel;
+    await loadStatus();
+    if (active === 'network') await loadNetwork();
+    else if (active === 'power') await loadPower();
+    else if (active === 'ev') await loadEV();
+}
+
+// Initial load
+refresh();
+// Auto-refresh
+setInterval(refresh, 15000);
+// Refresh on tab change
+document.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', () => setTimeout(refresh, 50)));
+</script>
+</body>
+</html>
